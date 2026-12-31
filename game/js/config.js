@@ -1,3 +1,4 @@
+// Single source of truth for sheet dimensions, fixed-step physics constants, curling weights, and camera/render palette; physics values remain unchanged for V2.
 export const CONFIG = Object.freeze({
   sheet: Object.freeze({
     width: 4.75,

@@ -1,131 +1,66 @@
+// Curl readout: project integrates signed curl from the selected handle/weight; drawAimOverlay paints a high-contrast curl line, a dashed straight reference, and a full-size translucent landing stone.
 import { CONFIG } from './config.js';
-import { getHackPosition, getLaunchVector, getSelectedWeight } from './input.js';
+import { StonePhysics } from './physics.js';
+import { getHackPosition, getLaunchVector } from './input.js';
 
-const TEAM_COLORS = { red: '#c74743', yellow: '#d4a528' };
-const LABELS = ['DRAW', 'CONTROL', 'HIT', 'PEEL'];
 function project(input) {
   const hack = getHackPosition();
-  const { x: vx, y: vy, speed } = getLaunchVector(input);
-  const drag = CONFIG.stone.friction;
-  const duration = speed / drag;
-  const lateral = CONFIG.stone.curlAcceleration * (input.handle === 'CW' ? 1 : -1);
-  const ux = vx / speed;
-  const uy = vy / speed;
-  const points = [];
-  const steps = 48;
-  for (let i = 0; i <= steps; i += 1) {
-    const t = duration * i / steps;
-    const distance = speed * t - 0.5 * drag * t * t;
-    const curve = 0.5 * lateral * t * t * Math.max(0, 1 - t / duration);
-    points.push({ x: hack.x + ux * distance - uy * curve, y: hack.y + uy * distance + ux * curve });
+  const { x: vx, y: vy } = getLaunchVector(input);
+  const ghost = new StonePhysics({ x: hack.x, y: hack.y, vx, vy, spin: input.handle, color: 'red' });
+  const points = [{ x: ghost.x, y: ghost.y }];
+  const step = 1 / CONFIG.loop.fixedHz;
+  for (let frame = 0; frame < CONFIG.loop.fixedHz * 45 && ghost.moving; frame += 1) {
+    ghost.step(step);
+    if (frame % 8 === 7 || !ghost.moving) points.push({ x: ghost.x, y: ghost.y });
   }
   return points;
 }
 
 export function drawAimOverlay(ctx, geometry, viewport, input, stones) {
-  const { scale, x0, y0 } = geometry;
-  const sx = (x) => (x - x0) * scale;
-  const sy = (y) => (y - y0) * scale;
-  const selected = getSelectedWeight(input);
+  const sx = (x) => geometry.sx ? geometry.sx(x) : x * geometry.scale;
+  const sy = (y) => geometry.sy ? geometry.sy(y) : y * geometry.scale;
+  const d = viewport?.pixelRatio ?? 1;
   const points = project(input);
   const hack = getHackPosition();
 
   if (input.phase === 'ready' || input.charging) {
     ctx.save();
+    // Dashed straight reference line: where the stone would go without curl.
     ctx.beginPath();
-    points.forEach((point, index) => index ? ctx.lineTo(sx(point.x), sy(point.y)) : ctx.moveTo(sx(point.x), sy(point.y)));
-    ctx.setLineDash([Math.max(10, scale * 0.16), Math.max(7, scale * 0.11)]);
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgba(247,251,253,.94)';
-    ctx.lineWidth = Math.max(5, scale * 0.052);
-    ctx.stroke();
-    ctx.strokeStyle = input.handle === 'CW' ? '#123c55' : '#842f39';
-    ctx.lineWidth = Math.max(3.5, scale * 0.036);
+    ctx.moveTo(sy(hack.y), sx(hack.x));
+    ctx.lineTo(sy(CONFIG.sheet.length / 2), sx(input.aim.x));
+    ctx.setLineDash([7 * d, 8 * d]);
+    ctx.strokeStyle = 'rgba(214,233,243,.5)';
+    ctx.lineWidth = 2 * d;
     ctx.stroke();
     ctx.setLineDash([]);
+    // Projected curl path: handle-coloured glow under a crisp white core.
+    ctx.beginPath();
+    points.forEach((point, index) => index ? ctx.lineTo(sy(point.y), sx(point.x)) : ctx.moveTo(sy(point.y), sx(point.x)));
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = input.handle === 'CW' ? 'rgba(18,60,85,.55)' : 'rgba(132,47,57,.55)';
+    ctx.lineWidth = 6.5 * d;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.95)';
+    ctx.lineWidth = 2.5 * d;
+    ctx.stroke();
     ctx.restore();
   }
 
   const aimTarget = points.at(-1);
-  const markerX = sx(aimTarget.x);
-  const markerY = sy(aimTarget.y);
-  const markerSize = Math.max(15, scale * 0.18);
-  ctx.save();
-  ctx.translate(markerX, markerY);
-  ctx.rotate(-Math.PI / 5);
-  ctx.shadowColor = 'rgba(10,25,36,.42)';
-  ctx.shadowBlur = Math.max(3, scale * 0.045);
-  ctx.fillStyle = '#f8fbfc';
-  ctx.strokeStyle = '#102d40';
-  ctx.lineWidth = Math.max(2, scale * 0.025);
-  ctx.fillRect(-markerSize * 0.12, -markerSize * 0.62, markerSize * 0.24, markerSize * 0.88);
-  ctx.strokeRect(-markerSize * 0.12, -markerSize * 0.62, markerSize * 0.24, markerSize * 0.88);
-  ctx.fillStyle = '#c49443';
-  ctx.fillRect(-markerSize * 0.35, -markerSize * 0.72, markerSize * 0.70, markerSize * 0.22);
-  ctx.strokeRect(-markerSize * 0.35, -markerSize * 0.72, markerSize * 0.70, markerSize * 0.22);
-  ctx.restore();
-
-  // Keep the selected handle legible even when the broom marker is near a viewport edge.
-  const handleText = input.handle === 'CW' ? '↻ CW / IN-TURN' : '↺ CCW / OUT-TURN';
-  const handleX = 20 * viewport.pixelRatio;
-  const handleY = 108 * viewport.pixelRatio;
-  ctx.save();
-  ctx.font = `800 ${12 * viewport.pixelRatio}px system-ui`;
-  const handleWidth = ctx.measureText(handleText).width + 20 * viewport.pixelRatio;
-  ctx.fillStyle = 'rgba(12,31,45,.88)';
-  ctx.fillRect(handleX, handleY, handleWidth, 27 * viewport.pixelRatio);
-  ctx.fillStyle = '#fff';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(handleText, handleX + 10 * viewport.pixelRatio, handleY + 13.5 * viewport.pixelRatio);
-  ctx.restore();
-
-  const barW = Math.min(viewport.width * 0.38, 450 * viewport.pixelRatio);
-  const barH = 12 * viewport.pixelRatio;
-  const barX = (viewport.width - barW) / 2;
-  const barY = viewport.height - 42 * viewport.pixelRatio;
-  const total = CONFIG.shot.weights.at(-1).distance;
-  const boundaries = [0, ...CONFIG.shot.weights.slice(0, -1).map((weight, index) => (weight.distance + CONFIG.shot.weights[index + 1].distance) / 2), total];
-  ctx.save();
-  ctx.globalAlpha = 0.94;
-  CONFIG.shot.weights.forEach((weight, index) => {
-    const left = barX + (boundaries[index] / total) * barW;
-    const right = barX + (boundaries[index + 1] / total) * barW;
-    ctx.fillStyle = weight.color;
-    ctx.fillRect(left, barY, right - left - 2 * viewport.pixelRatio, barH);
-    ctx.fillStyle = 'rgba(17,33,44,.95)';
-    ctx.font = `700 ${Math.max(9, 10 * viewport.pixelRatio)}px system-ui`;
-    ctx.textAlign = 'center';
-    ctx.fillText(LABELS[index], (left + right) / 2, barY - 6 * viewport.pixelRatio);
-  });
-  const marker = barX + (selected.distance / total) * barW;
-  ctx.fillStyle = input.charging ? '#fff' : '#173344';
-  ctx.fillRect(marker - viewport.pixelRatio, barY - 3 * viewport.pixelRatio, 2 * viewport.pixelRatio, barH + 6 * viewport.pixelRatio);
-  if (input.charging) {
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 2 * viewport.pixelRatio;
-    ctx.strokeRect(barX - 3 * viewport.pixelRatio, barY - 4 * viewport.pixelRatio, barW + 6 * viewport.pixelRatio, barH + 8 * viewport.pixelRatio);
+  const markerX = sy(aimTarget.y);
+  const markerY = sx(aimTarget.x);
+  const markerSize = Math.max(36, geometry.scale * 0.29);
+  if (input.phase === 'ready' || input.charging) {
+    ctx.save();
+    ctx.globalAlpha = .78;
+    ctx.beginPath(); ctx.arc(markerX, markerY, markerSize * .68, 0, Math.PI * 2);
+    ctx.strokeStyle = '#f3bd36'; ctx.lineWidth = Math.max(4, geometry.scale * .055); ctx.stroke();
+    ctx.translate(markerX, markerY); ctx.rotate(-Math.PI / 5);
+    ctx.fillStyle = 'rgba(196,208,215,.66)'; ctx.strokeStyle = '#183b4f'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(0, 0, markerSize * .60, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = input.handle === 'CW' ? '#f23e55' : '#f3bd36'; ctx.beginPath(); ctx.roundRect(-markerSize * .39, -markerSize * .15, markerSize * .78, markerSize * .30, 5); ctx.fill();
+    ctx.restore();
   }
-  ctx.strokeStyle = 'rgba(16,35,48,.75)';
-  ctx.lineWidth = viewport.pixelRatio;
-  ctx.strokeRect(barX, barY, barW, barH);
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#122c3c';
-  ctx.font = `700 ${Math.max(10, 11 * viewport.pixelRatio)}px system-ui`;
-  const v0 = Math.sqrt(2 * CONFIG.stone.friction * selected.distance);
-  ctx.fillText(`${selected.name}  ·  ${selected.distance.toFixed(1)} m  ·  ${v0.toFixed(2)} m/s`, barX, barY + barH + 16 * viewport.pixelRatio);
-  ctx.restore();
-
-  const remainingRed = Math.max(0, CONFIG.shot.stonesPerTeam - input.stonesUsed.red);
-  const remainingYellow = Math.max(0, CONFIG.shot.stonesPerTeam - input.stonesUsed.yellow);
-  ctx.save();
-  ctx.fillStyle = 'rgba(14,31,43,.78)';
-  ctx.fillRect(viewport.width - 170 * viewport.pixelRatio, 72 * viewport.pixelRatio, 150 * viewport.pixelRatio, 42 * viewport.pixelRatio);
-  ctx.font = `700 ${12 * viewport.pixelRatio}px system-ui`;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = TEAM_COLORS.red;
-  ctx.fillText(`RED  ${remainingRed}`, viewport.width - 158 * viewport.pixelRatio, 90 * viewport.pixelRatio);
-  ctx.fillStyle = TEAM_COLORS.yellow;
-  ctx.fillText(`YELLOW  ${remainingYellow}`, viewport.width - 158 * viewport.pixelRatio, 106 * viewport.pixelRatio);
-  ctx.restore();
 }

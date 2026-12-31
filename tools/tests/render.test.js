@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG } from '../../game/js/config.js';
 import { drawSweep, drawTrails } from '../../game/js/render/stone.js';
+import { launchSpeedForCharge } from '../../game/js/input.js';
 
 function recordingContext() {
   const calls = [];
@@ -12,6 +13,16 @@ function recordingContext() {
     stroke() { calls.push({ stroke: true, width: this.lineWidth, color: this.strokeStyle, pathLines: this.pathLines }); },
   };
 }
+
+test('hold charge changes launch speed inside the selected weight range', () => {
+  const weight = CONFIG.shot.weights[0];
+  const low = launchSpeedForCharge(weight, 0);
+  const high = launchSpeedForCharge(weight, 1);
+  assert.ok(high > low);
+  assert.ok(Math.abs(high / low - 1.12 / .88) < 1e-12);
+  assert.equal(launchSpeedForCharge(weight, -1), low);
+  assert.equal(launchSpeedForCharge(weight, 2), high);
+});
 
 test('sweep renderer resolves CONFIG and paints the active brush', () => {
   const ctx = recordingContext();

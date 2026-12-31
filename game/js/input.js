@@ -1,9 +1,15 @@
+// Player delivery mapping: createInput converts landscape screen aim back to unchanged sheet-world vectors and selects a real distance-based weight before constructing StonePhysics.
 import { CONFIG } from './config.js';
 import { StonePhysics } from './physics.js';
 import { state } from './state.js';
 
 const teeY = CONFIG.sheet.length / 2;
 const hack = { x: CONFIG.sheet.width / 2, y: teeY + CONFIG.lines.hackAheadOfTee };
+
+export function launchSpeedForCharge(weight, charge) {
+  const level = Math.max(0, Math.min(1, charge));
+  return Math.sqrt(2 * CONFIG.stone.friction * weight.distance) * (0.88 + level * 0.24);
+}
 
 export function createInput(canvas, renderer, { onShot = () => {}, canShoot = () => true } = {}) {
   const input = {
@@ -12,6 +18,8 @@ export function createInput(canvas, renderer, { onShot = () => {}, canShoot = ()
     handle: 'CW',
     weightIndex: 0,
     charging: false,
+    chargeStartedAt: 0,
+    chargeLevel: 0,
     sweepHeld: false,
     stonesUsed: { red: 0, yellow: 0 },
     nextTeam: 'red',
@@ -27,20 +35,21 @@ export function createInput(canvas, renderer, { onShot = () => {}, canShoot = ()
     input.aim.y = Math.max(teeY - CONFIG.lines.backBehindTee, Math.min(hack.y - 0.5, world.y));
   }
   function onPointerMove(event) { moveAim(event); }
-  function onPointerDown(event) {
-    if (event.button !== 0 || state.phase !== 'ready' || !canShoot() || input.stonesUsed[input.nextTeam] >= CONFIG.shot.stonesPerTeam) return;
-    moveAim(event);
-    input.charging = true;
-    event.preventDefault();
+  function startCharge(event) {
+    if (state.phase !== 'ready' || !canShoot() || input.stonesUsed[input.nextTeam] >= CONFIG.shot.stonesPerTeam) return false;
+    input.charging = true; input.chargeStartedAt = performance.now(); input.chargeLevel = 0;
+    event?.preventDefault?.(); return true;
   }
-  function onPointerUp(event) {
-    if (event.button !== 0 || !input.charging || state.phase !== 'ready') return;
-    input.charging = false;
+  function releaseCharge() {
+    if (!input.charging || state.phase !== 'ready') return false;
+    input.chargeLevel = Math.min(1, (performance.now() - input.chargeStartedAt) / 1500);
     const weight = weights[input.weightIndex];
+    const charge = Math.max(0, Math.min(1, input.chargeLevel));
+    input.charging = false;
     const dx = input.aim.x - hack.x;
     const dy = input.aim.y - hack.y;
     const length = Math.hypot(dx, dy) || 1;
-    const v0 = Math.sqrt(2 * CONFIG.stone.friction * weight.distance);
+    const v0 = launchSpeedForCharge(weight, charge);
     const team = input.nextTeam;
     const stone = new StonePhysics({
       id: `shot-${state.frame}-${team}-${input.stonesUsed[team]}`,
@@ -51,14 +60,21 @@ export function createInput(canvas, renderer, { onShot = () => {}, canShoot = ()
       spin: input.handle,
       color: team,
     });
-    input.lastShot = { weight: weight.name, v0, team };
+    input.lastShot = { weight: weight.name, v0, charge, team };
     onShot({ team, stone });
     input.stonesUsed[team] += 1;
     input.nextTeam = team === 'red' ? 'yellow' : 'red';
     state.stones = [...state.stones, stone];
     state.phase = 'delivery';
     input.phase = 'delivery';
+    return true;
   }
+  function onPointerDown(event) {
+    if (event.button !== 0 || event.target.closest?.('[data-control]')) return;
+    if (state.phase !== 'ready' || !canShoot() || input.stonesUsed[input.nextTeam] >= CONFIG.shot.stonesPerTeam) return;
+    moveAim(event); startCharge(event);
+  }
+  function onPointerUp(event) { if (event.button === 0) releaseCharge(); }
   function onKeyDown(event) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const key = event.key.toLowerCase();
@@ -66,7 +82,8 @@ export function createInput(canvas, renderer, { onShot = () => {}, canShoot = ()
       if (key === ' ' && !event.repeat) { input.sweepHeld = true; event.preventDefault(); }
       return;
     }
-    if (key === 'q' || key === 'e') {
+    if (key === 'enter' && !event.repeat) { startCharge(event); }
+    else if (key === 'q' || key === 'e') {
       input.handle = key === 'q' ? 'CW' : 'CCW';
       if (!input.aimTouched) input.aim.x = hack.x - (input.handle === 'CW' ? 1 : -1) * CONFIG.stone.curlAcceleration * weights[input.weightIndex].distance / (2 * CONFIG.stone.friction);
     } else if (/^[1-4]$/.test(key)) {
@@ -82,7 +99,7 @@ export function createInput(canvas, renderer, { onShot = () => {}, canShoot = ()
       event.preventDefault();
     }
   }
-  function onKeyUp(event) { if (event.key === ' ') input.sweepHeld = false; }
+  function onKeyUp(event) { if (event.key === ' ') input.sweepHeld = false; if (event.key === 'Enter') releaseCharge(); }
   function onWheel(event) {
     if (state.phase !== 'ready') return;
     input.aimTouched = true;
@@ -98,6 +115,11 @@ export function createInput(canvas, renderer, { onShot = () => {}, canShoot = ()
   canvas.addEventListener('wheel', onWheel, { passive: false });
   return {
     input,
+    setWeight(index) { input.weightIndex = Math.max(0, Math.min(weights.length - 1, index)); },
+    setHandle(handle) { input.handle = handle === 'CCW' ? 'CCW' : 'CW'; },
+    startCharge,
+    releaseCharge,
+    setSweep(held) { input.sweepHeld = Boolean(held); },
     dispose() {
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerdown', onPointerDown);

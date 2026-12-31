@@ -1,7 +1,7 @@
+// Tactical curling engine: generateCandidates explores 64 deterministic draw/guard/take-out lines; chooseShot clones StonePhysics outcomes and evaluatePosition ranks hammer-aware scoring, guards, and opponent displacement.
 import { CONFIG } from './config.js';
 import { StonePhysics } from './physics.js';
 import { distanceToButton, isInHouse } from './scoring.js';
-
 const CENTER_X = CONFIG.sheet.width / 2;
 const TEE_Y = CONFIG.sheet.length / 2;
 const HACK = { x: CENTER_X, y: TEE_Y + CONFIG.lines.hackAheadOfTee };

@@ -1,4 +1,5 @@
 
+// Broadcast stone rendering: drawStones builds light flecked granite with a circular team band and T handle; drawTrails draws swept ribbons; drawSweep stages the live brush pair and ice glints.
 import { CONFIG } from '../config.js';
 
 function hash(value) {
@@ -16,83 +17,112 @@ export function drawStones(ctx, geometry, stones) {
   const { scale, x0, y0 } = geometry;
   for (const stone of stones) {
     if (stone.out) continue;
-    const x = (stone.x - x0) * scale;
-    const y = (stone.y - y0) * scale;
+    const x = geometry.sy ? geometry.sy(stone.y) : (stone.y - y0) * scale;
+    const y = geometry.sx ? geometry.sx(stone.x) : (stone.x - x0) * scale;
     // Main-view stones need a deliberate minimum size at thumbnail scale.
-    const r = Math.max(12, stone.radius * scale * 1.45);
+    const r = Math.max(18, stone.radius * scale * 1.45);
     const yellow = stone.color === 'yellow';
-    const accent = yellow ? '#ffd400' : '#ff2948';
+    const accent = yellow ? '#ffd400' : '#ff4d63';
     ctx.save();
-    // Soft contact shadow plus a thin icy bounce-light under the granite rim.
-    ctx.shadowColor = 'rgba(5,17,27,.58)';
-    ctx.shadowBlur = Math.max(5, r * .42);
-    ctx.shadowOffsetY = Math.max(2, r * .2);
+    // Soft contact shadow under the granite body.
+    ctx.shadowColor = 'rgba(5,17,27,.5)';
+    ctx.shadowBlur = Math.max(5, r * .4);
+    ctx.shadowOffsetY = Math.max(2, r * .18);
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
-    const granite = ctx.createRadialGradient(x - r * .34, y - r * .43, r * .08, x, y, r);
-    granite.addColorStop(0, '#ffffff');
-    granite.addColorStop(.16, '#d6dce0');
-    granite.addColorStop(.42, '#a1adb5');
-    granite.addColorStop(.78, '#60717d');
-    granite.addColorStop(1, '#293f4c');
+    // Light grey granite body, machined and bright at broadcast scale.
+    const granite = ctx.createRadialGradient(x - r * .3, y - r * .36, r * .1, x, y, r * 1.02);
+    granite.addColorStop(0, '#f8fafb');
+    granite.addColorStop(.42, '#d5dde3');
+    granite.addColorStop(.78, '#a5b2bd');
+    granite.addColorStop(1, '#8494a1');
     ctx.fillStyle = granite;
     ctx.fill();
     ctx.shadowColor = 'transparent';
-    ctx.lineWidth = Math.max(1.4, r * .12);
-    ctx.strokeStyle = '#263c49';
+    ctx.lineWidth = Math.max(1.4, r * .09);
+    ctx.strokeStyle = '#2c4356';
     ctx.stroke();
 
-    // Fixed seeded flecks give the granite a machined, speckled surface without assets.
+    // Fixed seeded flecks keep the granite textured, not flat.
     let seed = hash(stone.id ?? `${stone.x}:${stone.y}`);
     const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
     ctx.save();
     ctx.beginPath();
-    ctx.arc(x, y, r * .78, 0, Math.PI * 2);
+    ctx.arc(x, y, r * .76, 0, Math.PI * 2);
     ctx.clip();
-    for (let i = 0; i < 16; i += 1) {
+    for (let i = 0; i < 14; i += 1) {
       const a = random() * Math.PI * 2;
-      const d = Math.sqrt(random()) * r * .75;
+      const d = Math.sqrt(random()) * r * .7;
       const fleckX = x + Math.cos(a) * d;
       const fleckY = y + Math.sin(a) * d;
-      ctx.fillStyle = random() > .28 ? `rgba(255,255,255,${.12 + random() * .32})` : `rgba(22,42,55,${.12 + random() * .18})`;
+      ctx.fillStyle = random() > .5 ? `rgba(38,58,73,${.14 + random() * .2})` : `rgba(255,255,255,${.25 + random() * .35})`;
       ctx.beginPath();
-      ctx.arc(fleckX, fleckY, Math.max(.55, r * (.018 + random() * .022)), 0, Math.PI * 2);
+      ctx.arc(fleckX, fleckY, Math.max(.5, r * (.02 + random() * .024)), 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.restore();
-    // Polished granite cap glint and a subtle lower-rim bounce.
-    ctx.save();
-    ctx.beginPath(); ctx.ellipse(x - r * .28, y - r * .48, r * .30, r * .105, -.28, Math.PI, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = Math.max(1, r * .055); ctx.stroke();
-    ctx.beginPath(); ctx.arc(x, y, r * .92, .18, Math.PI - .18);
-    ctx.strokeStyle = 'rgba(176,225,244,.24)'; ctx.lineWidth = Math.max(1, r * .045); ctx.stroke();
+    // Polished cap glint.
+    ctx.beginPath(); ctx.ellipse(x - r * .28, y - r * .46, r * .3, r * .1, -.28, Math.PI, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = Math.max(1, r * .05); ctx.stroke();
     ctx.restore();
 
-    // Colored handle stays legible when the stone is moving and rotates with its spin.
+    // Circular team band around the crown.
+    ctx.beginPath();
+    ctx.arc(x, y, r * .78, 0, Math.PI * 2);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = Math.max(2.6, r * .14);
+    ctx.stroke();
+
+    // Team-coloured T handle at the center; rotates with the stone's spin.
     const angle = stone.spin * (stone.rotation ?? 0.5) + Math.PI / 4;
     ctx.translate(x, y);
     ctx.rotate(angle);
-    const w = r * 1.22;
-    const h = Math.max(8, r * .58);
-    ctx.shadowColor = 'rgba(12,24,33,.58)';
-    ctx.shadowBlur = r * .16;
-    roundedRect(ctx, -w * .57, -h * .62, w * 1.14, h * 1.24, h * .42);
-    ctx.fillStyle = '#102838';
-    ctx.fill();
-    roundedRect(ctx, -w * .5, -h * .5, w, h, h * .38);
+    const barW = r * .92;
+    const barH = Math.max(4.5, r * .3);
+    const stemW = Math.max(3, r * .26);
+    const stemH = r * .5;
+    ctx.shadowColor = 'rgba(12,24,33,.45)';
+    ctx.shadowBlur = r * .1;
     ctx.fillStyle = accent;
+    roundedRect(ctx, -barW * .5, -barH * .62, barW, barH, barH * .5);
     ctx.fill();
-    ctx.lineWidth = Math.max(1.5, r * .09);
-    ctx.strokeStyle = yellow ? '#fff4a3' : '#ffe0e5';
-    ctx.stroke();
-    // Bright center ridge reads as the team handle from the overhead camera.
-    ctx.beginPath();
-    ctx.moveTo(-w * .31, -h * .12);
-    ctx.lineTo(w * .31, -h * .12);
-    ctx.strokeStyle = yellow ? 'rgba(255,255,235,.9)' : 'rgba(255,235,239,.88)';
-    ctx.lineWidth = Math.max(1, h * .12);
-    ctx.lineCap = 'round';
-    ctx.stroke();
+    roundedRect(ctx, -stemW * .5, -barH * .18, stemW, stemH, stemW * .5);
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    roundedRect(ctx, -barW * .5 + 1.5, -barH * .62 + 1.2, barW - 3, barH * .34, 1.5);
+    ctx.fill();
+    if (stone.moving) {
+      // Broadcast emphasis ring so the live stone reads bigger than the parked field.
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.15, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255,255,255,.55)';
+      ctx.lineWidth = Math.max(1.6, r * .1);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+export function drawScoringMarkers(ctx, geometry, markers) {
+  // markers: [{ stone, rank }] — gold ring + rank badge so the 1st/2nd scoring stones read at a glance.
+  for (const { stone, rank } of markers) {
+    if (stone.out) continue;
+    const x = geometry.sy ? geometry.sy(stone.y) : stone.y * geometry.scale;
+    const y = geometry.sx ? geometry.sx(stone.x) : stone.x * geometry.scale;
+    const r = Math.max(18, stone.radius * geometry.scale * 1.45);
+    ctx.save();
+    ctx.strokeStyle = '#ffd94a';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(x, y, r * 1.22, 0, Math.PI * 2); ctx.stroke();
+    const badgeY = y - r * 1.22 - 13;
+    ctx.fillStyle = '#102838';
+    ctx.beginPath(); ctx.arc(x, badgeY, 12, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#ffd94a'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, badgeY, 12, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#ffd94a';
+    ctx.font = '900 13px system-ui';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(rank), x, badgeY + 0.5);
     ctx.restore();
   }
 }
@@ -106,15 +136,17 @@ export function drawTrails(ctx, geometry, trails) {
     const swept = trail.some((segment) => segment.swept);
     const first = trail[0];
     ctx.beginPath();
-    ctx.moveTo((first.x1 - x0) * scale, (first.y1 - y0) * scale);
-    for (const segment of trail) ctx.lineTo((segment.x2 - x0) * scale, (segment.y2 - y0) * scale);
+    const screenX = (x) => geometry.sy ? geometry.sy(x) : (x - y0) * scale;
+    const screenY = (y) => geometry.sx ? geometry.sx(y) : (y - x0) * scale;
+    ctx.moveTo(screenX(first.y1), screenY(first.x1));
+    for (const segment of trail) ctx.lineTo(screenX(segment.y2), screenY(segment.x2));
     ctx.lineJoin = 'round';
-    // Stroke each trajectory as a single continuous ribbon; per-step outlines create ribbing.
-    const ribbonWidth = Math.max(3.5, scale * (swept ? .39 : .34));
-    ctx.strokeStyle = 'rgba(64,128,155,.24)';
-    ctx.lineWidth = ribbonWidth + Math.max(1.2, scale * .012);
+    // Stroke each trajectory as one continuous ribbon; thin, low-opacity, stone-width or less.
+    const ribbonWidth = Math.max(3, scale * (swept ? .19 : .15));
+    ctx.strokeStyle = 'rgba(64,128,155,.15)';
+    ctx.lineWidth = ribbonWidth + Math.max(1.2, scale * .008);
     ctx.stroke();
-    ctx.strokeStyle = swept ? 'rgba(158,224,244,.52)' : 'rgba(135,194,216,.34)';
+    ctx.strokeStyle = swept ? 'rgba(158,224,244,.32)' : 'rgba(135,194,216,.2)';
     ctx.lineWidth = ribbonWidth;
     ctx.stroke();
   }
@@ -130,16 +162,16 @@ export function drawSweep(ctx, geometry, stone, time, particles = []) {
   const py = ux;
   const bx = stone.x + ux * CONFIG.shot.sweepBrushAhead;
   const by = stone.y + uy * CONFIG.shot.sweepBrushAhead;
-  const sx = (x) => (x - x0) * scale;
-  const sy = (y) => (y - y0) * scale;
+  const sx = (x) => geometry.sy ? geometry.sy(x) : (x - x0) * scale;
+  const sy = (y) => geometry.sx ? geometry.sx(y) : (y - y0) * scale;
   ctx.save();
   ctx.globalAlpha = .8;
   ctx.beginPath();
-  ctx.ellipse(sx(bx), sy(by), .29 * scale, .16 * scale, Math.atan2(uy, ux), 0, Math.PI * 2);
+  ctx.ellipse(sy(by), sx(bx), .29 * scale, .16 * scale, Math.atan2(uy, ux), 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(123,218,255,.26)'; ctx.fill();
   for (const side of [-1, 1]) {
-    const cx = sx(bx + px * side * .19);
-    const cy = sy(by + py * side * .19);
+    const cx = sy(by + py * side * .19);
+    const cy = sx(bx + px * side * .19);
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(Math.atan2(uy, ux) - side * .16);
     ctx.shadowColor = 'rgba(12,40,55,.38)'; ctx.shadowBlur = 5;
     ctx.fillStyle = '#e8d8ae'; ctx.strokeStyle = '#5d5547'; ctx.lineWidth = Math.max(1, scale * .025);
@@ -151,10 +183,10 @@ export function drawSweep(ctx, geometry, stone, time, particles = []) {
     const life = Math.max(0, 1 - particle.age / particle.life);
     ctx.globalAlpha = life * .9;
     ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.arc(sx(particle.x), sy(particle.y), Math.max(1, scale * .025 * life), 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(sy(particle.y), sx(particle.x), Math.max(1, scale * .025 * life), 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
   // subtle animated ice glints at the contact patch
   ctx.save(); ctx.globalAlpha = .35 + .2 * Math.sin(time * .018);
-  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sx(bx), sy(by), Math.max(2, scale * .07), 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sy(by), sx(bx), Math.max(2, scale * .07), 0, Math.PI * 2); ctx.fill(); ctx.restore();
 }

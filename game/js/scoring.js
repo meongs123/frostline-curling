@@ -1,3 +1,4 @@
+// Curling scoring: distanceToButton and scoreEnd rank only stones in the house, resolve shot-rock count, and preserve hammer on a blank end.
 import { CONFIG } from './config.js';
 
 export function distanceToButton(stone, button = { x: CONFIG.sheet.width / 2, y: CONFIG.sheet.length / 2 }) {

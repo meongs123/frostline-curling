@@ -10,21 +10,26 @@
 <body>
   <main class="game" aria-label="Frostline curling">
     <canvas id="sheet" aria-label="Sheet curling top-down"></canvas>
-    <header class="hud">
-      <div class="brand"><span class="brand-mark">F</span><div><p class="eyebrow">FROSTLINE / NIGHT CURLING</p><h1>The Night Sheet</h1></div></div>
+    <header class="hud hud-compact">
       <div class="view-indicator"><span class="status-dot"></span><span id="view-label">END VIEW</span><span id="view-hint" hidden></span><button id="mute-button" class="mute-button" aria-label="Toggle audio mute">M · SOUND ON</button></div>
     </header>
     <div id="hud-message" class="hud-message" aria-live="polite"></div>
-    <footer class="hud hud-bottom"><span class="hint"><kbd>C</kbd> camera <kbd>SPACE</kbd> sweep <kbd>Q / E</kbd> handle <kbd>1–4</kbd> weight</span><span class="phase-label">YOUR TURN <i></i> END 1/8</span></footer>
+    <nav id="touch-controls" class="touch-controls" aria-label="Game controls">
+      <div id="charge-meter" aria-hidden="true"><div id="charge-fill"></div><span>CHARGE</span></div>
+      <div class="control-row"><button data-weight="0" data-control>DRAW 2.16</button><button data-weight="1" data-control>CONTROL 2.59</button><button data-weight="2" data-control>HIT 3.20</button><button data-weight="3" data-control>PEEL 3.58</button></div>
+      <div class="control-row"><button data-handle="CW" data-control>↻ CURL KIRI</button><button data-handle="CCW" data-control>↺ CURL KANAN</button><button id="sweep-touch" data-control>SWEEP</button><button id="throw-touch" data-control>TAHAN · THROW</button></div>
+    </nav>
+    <footer class="hud hud-bottom"><span class="hint"><kbd>C</kbd> camera <kbd>SPACE</kbd> sweep <kbd>Q / E</kbd> curl <kbd>1–4</kbd> weight <kbd>ENTER</kbd> throw</span><span class="phase-label">YOUR TURN <i></i> END 1/8</span></footer>
     <section id="menu" class="menu" aria-label="Main menu">
       <div class="menu-card">
         <p class="eyebrow">A MIDNIGHT CURLING CLUB</p><div class="menu-mark">F</div>
-        <h2>Frostline</h2><p class="tagline">Own the line. Own the night.</p>
-        <div class="menu-actions"><button id="start-match">Start Match</button><button id="start-practice" class="secondary">Practice</button><button id="how-to" class="text-button">How to Play</button></div>
-        <div id="how-panel" class="how-panel" hidden><b>Deliver</b> Move the mouse to aim; hold and release click to throw. <b>Shape</b> Q/E choose curl, 1–4 select weight; arrows fine tune. <b>Sweep</b> Hold SPACE while the stone travels. C toggles full sheet; M mutes audio.</div>
-        <p class="sponsor">NIGHT LEAGUE · PRESENTED BY POLAR BREW / LUMA ICE</p>
+        <h2>Frostline</h2><p class="tagline">Read the ice. Shape the line.</p>
+        <div class="menu-explainer">Geser batu sedekat mungkin ke tengah lingkaran.<br>Batu melengkung saat meluncur — atur arah + kekuatan.<br>Sapu es di depan batu biar meluncur lebih jauh.</div>
+        <div class="menu-actions"><button id="start-quick">QUICK MATCH · 3 ENDS</button><button id="start-match" class="secondary">FULL MATCH · 8 ENDS</button><button id="how-to" class="text-button">How to Play</button></div>
+        <div id="how-panel" class="how-panel" hidden><b>LEMPAR</b> Arahkan mouse/touch, pilih DRAW/CONTROL/HIT/PEEL, tahan THROW lalu lepas untuk mengatur tenaga. <b>CURL</b> Q/E atau tombol kiri/kanan. <b>SWEEP</b> Tahan SPACE atau tombol SWEEP saat batu meluncur. <b>SKIP AI</b> SPACE saat Aurora bermain.</div>
       </div>
     </section>
+    <section id="result-screen" class="result-screen" hidden><div class="result-card"><p class="eyebrow">FINAL SCORE</p><h2 id="result-title">NORTH WINS</h2><p id="result-total" class="result-total">0 — 0</p><div id="end-breakdown" class="end-breakdown"></div><div class="result-actions"><button id="rematch-button">REMATCH</button><button id="menu-button">MENU</button></div></div></section>
   </main>
   <script type="module" src="./js/main.js"></script>
 </body>

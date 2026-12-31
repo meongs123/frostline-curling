@@ -1,3 +1,4 @@
+// Deterministic curling physics: StonePhysics.step and stepAll integrate friction, signed curl, swept-ice modifiers, pair collisions, and sheet-boundary removal with fixed-step substeps.
 import { CONFIG } from './config.js';
 import { sweepModifiers } from './sweep.js';
 

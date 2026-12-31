@@ -1,3 +1,4 @@
+// Sweeping model: isStoneSwept tests brush proximity; sweepModifiers changes drag and curl only for the active stone inside the simulated brush footprint.
 import { CONFIG } from './config.js';
 
 /** Sweep control: active brush centers are world-space points { x, y }. */

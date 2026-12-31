@@ -1,4 +1,5 @@
 import { CONFIG } from './config.js';
+// Match flow: createMatch owns ends, hammer, and alternating delivery; completeShot commits settled scoring and advances end state.
 import { scoreEnd } from './scoring.js';
 
 export function createMatch({ firstHammer = 'yellow', playerTeam = 'red' } = {}) {

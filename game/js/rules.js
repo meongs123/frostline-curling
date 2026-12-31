@@ -1,3 +1,4 @@
+// Rule engine: snapshot/restore protects the five-rock free guard zone while removeInvalidStones enforces hog, back-line, and side-boundary outcomes.
 import { CONFIG } from './config.js';
 
 const TEE_LINE_Y = CONFIG.sheet.length / 2;

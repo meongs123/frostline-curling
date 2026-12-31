@@ -1,3 +1,4 @@
+// Procedural audio cues: createAudio synthesizes delivery glide, stone contact, sweep rush, and scoring stingers with no external media requests.
 export function createAudio() {
   let context = null;
   let muted = false;

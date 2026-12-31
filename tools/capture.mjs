@@ -14,10 +14,10 @@ const PLAYWRIGHT_CANDIDATES = [
   '/home/hatch/workspace/makefun/best-survival-game-20261130-2200/qa-tools/node_modules/playwright-core',
 ];
 const SHOTS = [
-  ['mid', '01-cover-mid-end.jpg'],
-  ['aim', '02-aim-weight.jpg'],
-  ['sweep', '03-sweeping.jpg'],
-  ['result', '04-takeout-result.jpg'],
+  ['mid', '01-v5-last-rock.jpg'],
+  ['aim', '02-v5-curl-aim.jpg'],
+  ['sweep', '03-v5-sweep.jpg'],
+  ['result', '04-v5-payoff.jpg'],
 ];
 const MAX_BYTES = 256 * 1024;
 
@@ -93,6 +93,8 @@ async function main() {
       await page.goto(`${base}/game/index.html?capture=${state}`, { waitUntil: 'networkidle', timeout: 30000 });
       await page.waitForFunction(() => document.querySelector('#sheet')?.width === 1280, { timeout: 10000 });
       await page.waitForTimeout(180);
+      // The compact control bar belongs in the cover/aim/sweep shots; the payoff scene
+      // hides it from the game code itself (showResultScreen), so nothing is forced here.
       const output = path.join(OUT, filename);
       await page.screenshot({ path: output, type: 'jpeg', quality: 85 });
       const bytes = fs.statSync(output).size;

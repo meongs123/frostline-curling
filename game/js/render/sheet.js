@@ -1,348 +1,300 @@
+// Broadcast sheet renderer: arena stands, crowd silhouettes, LED strips, floodlights, ice aprons,
+// house, lines, and crew people (thrower, skip, sweepers).
 import { CONFIG } from '../config.js';
-import { drawStones, drawTrails } from './stone.js';
+import { drawTrails, drawStones } from './stone.js';
 
-function seededRandom(seed) {
-  let value = seed >>> 0;
-  return () => {
-    value += 0x6D2B79F5;
-    let t = value;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+function geometry(width, height) {
+  const sheetMid = CONFIG.sheet.length / 2;
+  const teeY = sheetMid;
+  const hackY = sheetMid + CONFIG.lines.hackAheadOfTee;
+  const scaleLong = Math.min(width / 29.9, 43);
+  const standHeight = 88;
+  const scaleSide = Math.min((height - standHeight * 2) / CONFIG.sheet.width, 131.4);
+  const xHack = 205;
+  const teeCenter = height / 2;
+  const sx = (x) => teeCenter + (x - CONFIG.sheet.width / 2) * scaleSide;
+  const sy = (y) => xHack + (hackY - y) * scaleLong;
+  const radiusScale = Math.min(238, height * 0.3);
+  return { scale: scaleLong, sideScale: scaleSide, x0: xHack, y0: 4, centerX: CONFIG.sheet.width / 2, teeY, hackY, sx, sy, radiusScale, standHeight };
 }
 
-function roundRect(ctx, x, y, width, height, radius) {
-  const r = Math.min(radius, width / 2, height / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + width, y, x + width, y + height, r);
-  ctx.arcTo(x + width, y + height, x, y + height, r);
-  ctx.arcTo(x, y + height, x, y, r);
-  ctx.arcTo(x, y, x + width, y, r);
-  ctx.closePath();
-}
-
-function makePebbleTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = CONFIG.render.ice;
-  ctx.fillRect(0, 0, 512, 512);
-
-  const random = seededRandom(CONFIG.render.pebbleSeed);
-  for (let i = 0; i < CONFIG.render.pebbleCount; i += 1) {
-    const x = random() * 512;
-    const y = random() * 512;
-    const radius = 1.2 + random() * 2.2;
-    const alpha = 0.025 + random() * 0.075;
-    const light = random() > 0.48;
-    ctx.beginPath();
-    ctx.ellipse(x, y, radius * (0.75 + random() * 0.5), radius, random() * Math.PI, 0, Math.PI * 2);
-    ctx.fillStyle = light ? `rgba(255,255,255,${alpha})` : `rgba(68,111,137,${alpha})`;
-    ctx.fill();
-  }
-  return ctx.createPattern(canvas, 'repeat');
-}
-
-function makeSheetGeometry(width, height, mode) {
-  const { sheet, lines, camera } = CONFIG;
-  const ratio = width / height;
-  const debug = mode === 'debug';
-  const visibleLength = mode === 'full'
-    ? sheet.length + camera.fullSheetPadding * 2
-    : debug ? 29.7 : lines.hackAheadOfTee + lines.backBehindTee + camera.behindBack;
-  const visibleWidth = mode === 'full' ? sheet.width + 0.9 : Math.min(sheet.width + 0.8, visibleLength * ratio);
-  const scale = Math.min(width / visibleWidth, height / visibleLength);
-  const viewWidth = width / scale;
-  const viewLength = height / scale;
-  const centerX = sheet.width / 2;
-  // Keep all world objects (including delivered stones and aim points) in sheet coordinates.
-  const teeY = sheet.length / 2;
-  const x0 = centerX - viewWidth / 2;
-  const mainViewTop = teeY - lines.backBehindTee - camera.behindBack;
-  const y0 = mode === 'full'
-    ? teeY - viewLength / 2
-    : debug ? (sheet.length / 2 + lines.hackAheadOfTee) - viewLength + 0.5
-      : mainViewTop - (viewLength - visibleLength) / 2;
-  return { scale, x0, y0, viewWidth, viewLength, centerX, teeY };
-}
-
-function drawArena(ctx, width, height) {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const bg = ctx.createLinearGradient(0, 0, width, height);
-  bg.addColorStop(0, '#07111c'); bg.addColorStop(.5, '#0b1925'); bg.addColorStop(1, '#060f19');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, width, height);
-
-  // The stands read as a quiet, distant room: low-contrast seating stays behind the ice.
-  const panelWidth = width * .43;
-  for (const side of [-1, 1]) {
-    const x = side < 0 ? 0 : width - panelWidth;
-    const panel = ctx.createLinearGradient(x, 0, side < 0 ? panelWidth : width, 0);
-    panel.addColorStop(0, '#08131e'); panel.addColorStop(.52, '#101e2a'); panel.addColorStop(1, '#08131e');
-    ctx.fillStyle = panel; ctx.fillRect(x, 0, panelWidth, height);
-
-    const random = seededRandom(side < 0 ? 0x71f20 : 0x54ab3);
-    const rows = 9;
-    const rowTop = height * .15;
-    const rowStep = height * .075;
-    for (let row = 0; row < rows; row += 1) {
-      const y = rowTop + row * rowStep;
-      ctx.fillStyle = 'rgba(2,8,14,.32)';
-      ctx.fillRect(x, y + rowStep * .72, panelWidth, rowStep * .28);
-      ctx.fillStyle = 'rgba(132,169,190,.035)';
-      ctx.fillRect(x, y + rowStep * .68, panelWidth, Math.max(1, dpr));
-      const people = Math.max(12, Math.round(panelWidth / (13 * dpr)));
-      for (let i = 0; i < people; i += 1) {
-        const px = x + (i + .5) * panelWidth / people;
-        const py = y + rowStep * (.27 + random() * .12);
-        const personW = (1.2 + random() * .7) * dpr;
-        const personH = (1.5 + random() * .8) * dpr;
-        const shade = 27 + Math.floor(random() * 15);
-        ctx.fillStyle = `rgba(${shade},${shade + 9},${shade + 13},.52)`;
-        ctx.beginPath(); ctx.ellipse(px, py, personW * .68, personH * .62, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.fillRect(px - personW, py + personH * .48, personW * 2, personH * .72);
-      }
-    }
-
-    // A dim parapet gives the sheet a clean architectural edge.
-    const edgeX = side < 0 ? panelWidth - 3 * dpr : x;
-    ctx.fillStyle = 'rgba(3,10,16,.8)';
-    ctx.fillRect(edgeX, 0, 3 * dpr, height);
-    ctx.fillStyle = 'rgba(142,181,200,.09)';
-    ctx.fillRect(side < 0 ? edgeX + 2 * dpr : edgeX, 0, Math.max(1, dpr), height);
-  }
-
-  // One restrained overhead wash hints at arena lighting without competing with play.
-  const x = width * .5;
-  const beam = ctx.createLinearGradient(x, height * .04, x, height * .72);
-  beam.addColorStop(0, 'rgba(190,220,238,.045)');
-  beam.addColorStop(.45, 'rgba(126,184,212,.018)');
-  beam.addColorStop(1, 'rgba(126,184,212,0)');
-  ctx.fillStyle = beam;
-  ctx.fillRect(width * .28, 0, width * .44, height * .72);
-  const lamp = ctx.createRadialGradient(x, height * .04, 1, x, height * .04, 92 * dpr);
-  lamp.addColorStop(0, 'rgba(232,249,255,.13)');
-  lamp.addColorStop(.2, 'rgba(126,206,245,.035)');
-  lamp.addColorStop(1, 'rgba(126,206,245,0)');
-  ctx.fillStyle = lamp;
-  ctx.fillRect(x - 96 * dpr, 0, 192 * dpr, 130 * dpr);
-  ctx.fillStyle = 'rgba(225,242,250,.45)';
-  ctx.fillRect(x - 4 * dpr, height * .035, 8 * dpr, 1.5 * dpr);
-}
-
-function drawHouseTexture(ctx, cx, cy, radius) {
+function drawStand(ctx, top, bandH, width, isTop) {
+  const grad = ctx.createLinearGradient(0, top, 0, top + bandH);
+  grad.addColorStop(0, isTop ? '#0e2334' : '#0a1c2b');
+  grad.addColorStop(1, isTop ? '#081521' : '#0d2436');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, top, width, bandH);
   ctx.save();
-  ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2); ctx.clip();
-  const glaze = ctx.createRadialGradient(cx - radius * .28, cy - radius * .42, radius * .06, cx, cy, radius * 1.2);
-  glaze.addColorStop(0, 'rgba(255,255,255,.24)'); glaze.addColorStop(.6, 'rgba(255,255,255,.035)'); glaze.addColorStop(1, 'rgba(16,55,81,.18)');
-  ctx.fillStyle = glaze; ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
-  ctx.lineWidth = Math.max(.7, radius * .008);
-  for (let i = 0; i < 7; i += 1) {
-    ctx.beginPath(); ctx.arc(cx, cy, radius * (.24 + i * .105), -.35 + i * .18, Math.PI * 1.3 + i * .13);
-    ctx.strokeStyle = `rgba(255,255,255,${.07 + (i % 3) * .025})`; ctx.stroke();
+  ctx.globalAlpha = .5;
+  for (let row = 0; row < 2; row += 1) {
+    const y = top + (isTop ? 22 + row * 26 : bandH - 22 - row * 26);
+    const r = row === 0 ? 5.5 : 6.5;
+    const dx = row ? 11 : 0;
+    for (let x = 18; x < width; x += 38) {
+      const seed = (x * 31 + (isTop ? 7 : 19) * 131 + row * 17) % 5;
+      ctx.fillStyle = ['#31536a', '#3d5f77', '#4a6e85', '#565f6b', '#5d4a4a'][seed];
+      ctx.beginPath(); ctx.arc(x + dx, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x + dx, y + r + 6, r * 1.7, r * 1.1, 0, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.restore();
+  const ledY = isTop ? top + bandH - 18 : top + 4;
+  const led = ctx.createLinearGradient(0, ledY, width, ledY);
+  led.addColorStop(0, 'rgba(36,127,166,.7)');
+  led.addColorStop(1, 'rgba(230,183,74,.6)');
+  if (isTop) {
+    // Top board: solid dark backing with readable club text at both ends; the middle of the band sits behind the HUD banner.
+    ctx.fillStyle = 'rgba(4,13,21,.95)';
+    ctx.fillRect(0, ledY - 4, width, 18);
+    ctx.fillStyle = led;
+    ctx.fillRect(0, ledY + 11, width, 2);
+    ctx.fillStyle = '#d7edf9';
+    ctx.font = '900 10px system-ui';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText('FROSTLINE', 22, ledY + 4);
+    ctx.textAlign = 'right';
+    ctx.fillText('THE NIGHT SHEET', width - 22, ledY + 4);
+  } else {
+    ctx.fillStyle = led;
+    ctx.fillRect(0, ledY, width, 10);
+    ctx.fillStyle = 'rgba(5,14,23,.55)';
+    ctx.fillRect(0, ledY + 10, width, 2);
+  }
+  ctx.save();
+  ctx.globalAlpha = .16;
+  for (const fx of [90, 320, 640, 960, 1190]) {
+    const fy = isTop ? top + 26 : top + bandH - 26;
+    const glow = ctx.createRadialGradient(fx, fy, 4, fx, fy, 54);
+    glow.addColorStop(0, 'rgba(214,240,255,.9)');
+    glow.addColorStop(1, 'rgba(214,240,255,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(fx, fy, 54, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
 }
 
-function drawSheet(ctx, geometry, texture, arenaCanvas) {
-  const { sheet, lines, house, render } = CONFIG;
-  const { scale, x0, y0 } = geometry;
-  const sx = (x) => (x - x0) * scale;
-  const sy = (y) => (y - y0) * scale;
-  const sheetLeft = sx(0);
-  const sheetRight = sx(sheet.width);
-  const teeY = geometry.teeY;
-  const backY = teeY - lines.backBehindTee;
-  const hogY = teeY + lines.hogAheadOfTee;
-  const hackY = teeY + lines.hackAheadOfTee;
-  const iceTop = sy(0);
-  const iceBottom = sy(sheet.length);
+function drawArena(ctx, width, height, g) {
+  const bg = ctx.createLinearGradient(0, 0, 0, height);
+  bg.addColorStop(0, '#122c40');
+  bg.addColorStop(1, '#081521');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+  drawStand(ctx, 0, g.standHeight, width, true);
+  drawStand(ctx, height - g.standHeight, g.standHeight, width, false);
+}
 
-  ctx.drawImage(arenaCanvas, 0, 0);
-
-  const iceGradient = ctx.createLinearGradient(sheetLeft, iceTop, sheetRight, iceBottom);
-  iceGradient.addColorStop(0, '#f3f8fa');
-  iceGradient.addColorStop(0.5, render.ice);
-  iceGradient.addColorStop(1, '#dbeaf1');
-  ctx.fillStyle = iceGradient;
-  ctx.fillRect(sheetLeft, iceTop, sheet.width * scale, sheet.length * scale);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(sheetLeft, iceTop, sheet.width * scale, sheet.length * scale);
-  ctx.clip();
-  ctx.fillStyle = texture;
-  ctx.fillRect(sheetLeft, iceTop, sheet.width * scale, sheet.length * scale);
-
-  // Faint longitudinal light gives the ice depth without obscuring the markings.
-  const sheen = ctx.createLinearGradient(sheetLeft, 0, sheetRight, 0);
-  sheen.addColorStop(0, 'rgba(255,255,255,.02)');
-  sheen.addColorStop(0.5, 'rgba(255,255,255,.31)');
-  sheen.addColorStop(1, 'rgba(255,255,255,.02)');
-  ctx.fillStyle = sheen;
-  ctx.fillRect(sheetLeft, iceTop, sheet.width * scale, sheet.length * scale);
-  // Long, soft arena reflections sit under gameplay marks and subtly break up the ice.
-  for (const [fraction, opacity, width] of [[.19, .055, .035], [.79, .045, .024]]) {
-    const gx = sheetLeft + sheet.width * scale * fraction;
-    const reflection = ctx.createLinearGradient(gx - sheet.width * scale * width, 0, gx + sheet.width * scale * width, 0);
-    reflection.addColorStop(0, 'rgba(255,255,255,0)'); reflection.addColorStop(.5, `rgba(255,255,255,${opacity})`); reflection.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = reflection; ctx.fillRect(gx - sheet.width * scale * width, iceTop, sheet.width * scale * width * 2, sheet.length * scale);
-  }
-  ctx.restore();
-
-  // Compact rink-edge plaques: visible as venue detail, never as a billboard.
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const sideSpace = Math.min(sheetLeft, ctx.canvas.width - sheetRight);
-  const boardW = Math.min(92 * dpr, Math.max(0, sideSpace - 10 * dpr));
-  if (boardW >= 60 * dpr) {
-    const boardH = 17 * dpr;
-    const top = ctx.canvas.height * .29;
-    const step = ctx.canvas.height * .205;
-    ctx.save();
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (let index = 0; index < 3; index += 1) {
-      const y = top + index * step;
-      const label = index % 2 === 0 ? 'POLAR' : 'LUMA';
-      for (const side of [-1, 1]) {
-        const x = side < 0 ? sheetLeft - boardW - 5 * dpr : sheetRight + 5 * dpr;
-        ctx.fillStyle = 'rgba(8,18,27,.82)'; ctx.fillRect(x, y, boardW, boardH);
-        ctx.fillStyle = 'rgba(154,190,207,.19)'; ctx.fillRect(x, y, boardW, Math.max(1, dpr));
-        ctx.strokeStyle = 'rgba(154,190,207,.14)'; ctx.lineWidth = Math.max(.7, dpr * .7);
-        ctx.strokeRect(x + .5 * dpr, y + .5 * dpr, boardW - dpr, boardH - dpr);
-        ctx.fillStyle = 'rgba(196,216,226,.66)';
-        ctx.font = `600 ${Math.min(8 * dpr, boardH * .48)}px system-ui`;
-        ctx.fillText(label, x + boardW / 2, y + boardH / 2, boardW - 8 * dpr);
-      }
-    }
-    ctx.restore();
-  }
-  const vignette = ctx.createRadialGradient(ctx.canvas.width / 2, ctx.canvas.height / 2, ctx.canvas.height * .18, ctx.canvas.width / 2, ctx.canvas.height / 2, ctx.canvas.height * .82);
-  vignette.addColorStop(0, 'rgba(7,20,34,0)'); vignette.addColorStop(1, 'rgba(5,15,27,.30)');
-  ctx.fillStyle = vignette; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  ctx.restore();
-
-  ctx.strokeStyle = 'rgba(54, 87, 107, .38)';
-  ctx.lineWidth = 1.15;
-  ctx.beginPath();
-  ctx.moveTo(sheetLeft, iceTop);
-  ctx.lineTo(sheetLeft, iceBottom);
-  ctx.moveTo(sheetRight, iceTop);
-  ctx.lineTo(sheetRight, iceBottom);
-  ctx.stroke();
-
-  // House rings are concentric and centered on the tee line.
-  const rings = [
-    { radius: house.radius12Foot, color: render.rings.blue },
-    { radius: house.radius8Foot, color: render.rings.white },
-    { radius: house.radius4Foot, color: render.rings.red },
+function drawSheet(ctx, g, width, height) {
+  const top = g.standHeight;
+  const bottom = height - g.standHeight;
+  const left = g.sy(g.hackY);
+  const right = g.sy(g.teeY - 3.65);
+  const cy = g.sx(g.centerX);
+  const hx = g.sy(g.teeY);
+  ctx.fillStyle = '#cde2ee';
+  ctx.fillRect(0, top, width, bottom - top);
+  const lane = ctx.createLinearGradient(left, 0, right, 0);
+  lane.addColorStop(0, '#f4fbff');
+  lane.addColorStop(.55, '#eef7fd');
+  lane.addColorStop(1, '#dcecf5');
+  ctx.fillStyle = lane;
+  ctx.fillRect(left, top, right - left, bottom - top);
+  ctx.strokeStyle = 'rgba(24,58,78,.4)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(left, top, right - left, bottom - top);
+  ctx.strokeStyle = 'rgba(27,63,84,.3)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(left, cy); ctx.lineTo(right, cy); ctx.stroke();
+  const glaze = ctx.createRadialGradient(hx, cy, 30, hx, cy, g.radiusScale + 24);
+  glaze.addColorStop(0, 'rgba(148,198,222,.2)');
+  glaze.addColorStop(1, 'rgba(148,198,222,0)');
+  ctx.fillStyle = glaze;
+  ctx.beginPath(); ctx.arc(hx, cy, g.radiusScale + 24, 0, Math.PI * 2); ctx.fill();
+  // Saturated broadcast house: blue 12-foot, white 8-foot, red 4-foot, small white button.
+  const housePPM = g.radiusScale / CONFIG.house.radius12Foot;
+  const houseRings = [
+    [CONFIG.house.radius12Foot, '#1f6fb2'],
+    [CONFIG.house.radius8Foot, '#f7fafb'],
+    [CONFIG.house.radius4Foot, '#d93a3a'],
+    [CONFIG.house.buttonRadius, '#ffffff'],
   ];
-  for (const ring of rings) {
-    const cx = sx(sheet.width / 2); const cy = sy(teeY); const radius = ring.radius * scale;
-    ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fillStyle = ring.color; ctx.fill();
-    drawHouseTexture(ctx, cx, cy, radius);
+  for (const [meters, color] of houseRings) {
+    ctx.beginPath(); ctx.arc(hx, cy, meters * housePPM, 0, Math.PI * 2);
+    ctx.fillStyle = color; ctx.fill();
   }
-  ctx.beginPath();
-  ctx.arc(sx(sheet.width / 2), sy(teeY), house.buttonRadius * scale, 0, Math.PI * 2);
-  ctx.fillStyle = '#fff';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(52, 73, 88, .2)';
-  ctx.lineWidth = Math.max(1, scale * 0.012);
-  ctx.stroke();
-
-  // Tee, back and hog lines.
-  ctx.lineWidth = Math.max(1, scale * 0.012);
-  ctx.strokeStyle = 'rgba(54, 76, 92, .7)';
-  for (const y of [teeY, backY, hogY]) {
-    ctx.beginPath();
-    ctx.moveTo(sheetLeft, sy(y));
-    ctx.lineTo(sheetRight, sy(y));
-    ctx.stroke();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(9,42,66,.5)';
+  ctx.beginPath(); ctx.arc(hx, cy, CONFIG.house.radius12Foot * housePPM, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = 'rgba(255,255,255,.6)';
+  ctx.beginPath(); ctx.arc(hx, cy, CONFIG.house.radius4Foot * housePPM + 1.2, 0, Math.PI * 2); ctx.stroke();
+  // Small sheet watermark, clear of the house so it reads intact.
+  ctx.save();
+  ctx.globalAlpha = .13;
+  ctx.fillStyle = '#0f2735';
+  ctx.font = '900 44px system-ui';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('FROSTLINE', left + 26, cy + 170);
+  ctx.restore();
+  const lines = [
+    [g.sy(g.hackY), 2, 'rgba(27,63,84,.85)'],
+    [hx, 3.5, 'rgba(199,71,67,.95)'],
+    [g.sy(g.teeY - CONFIG.lines.backBehindTee), 2.5, 'rgba(199,71,67,.9)'],
+    [g.sy(g.teeY + CONFIG.lines.hogAheadOfTee), 2.5, 'rgba(243,189,54,.95)'],
+  ];
+  for (const [lx, lw, color] of lines) {
+    ctx.strokeStyle = color; ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.moveTo(lx, top); ctx.lineTo(lx, bottom); ctx.stroke();
   }
-
-  // Hack at the delivery end, shown as paired dark pads and a small center notch.
-  const hackWidth = 0.42 * scale;
-  const hackHeight = lines.hackDepth * scale;
-  const hackCenterX = sx(sheet.width / 2);
-  const hackTop = sy(hackY);
-  ctx.fillStyle = '#415363';
-  for (const direction of [-1, 1]) {
-    roundRect(ctx, hackCenterX + direction * 0.16 * scale - hackWidth / 2, hackTop - hackHeight / 2, hackWidth, hackHeight, Math.max(2, scale * 0.045));
-    ctx.fill();
-  }
-  ctx.fillStyle = 'rgba(45, 64, 79, .6)';
-  ctx.fillRect(hackCenterX - scale * 0.015, hackTop - hackHeight * 0.72, scale * 0.03, hackHeight * 1.44);
+  ctx.fillStyle = 'rgba(226,242,249,.55)';
+  ctx.font = '800 10px system-ui';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const labelY = bottom + 34;
+  ctx.fillText('HOG', g.sy(g.teeY + CONFIG.lines.hogAheadOfTee), labelY);
+  ctx.fillText('TEE', hx, labelY);
+  ctx.fillText('BACK', g.sy(g.teeY - CONFIG.lines.backBehindTee), labelY);
+  ctx.fillStyle = '#22384a';
+  ctx.beginPath(); ctx.roundRect(g.x0 - 4, g.sx(0) + 8, 8, 46, 4); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(g.x0 - 4, g.sx(CONFIG.sheet.width) - 54, 8, 46, 4); ctx.fill();
 }
 
-function drawDebugObjects(ctx, geometry, stones, prediction) {
-  const { scale, x0, y0 } = geometry;
-  const sx = (x) => (x - x0) * scale;
-  const sy = (y) => (y - y0) * scale;
-  if (prediction?.length > 1) {
+function drawPerson(ctx, x, y, team, pose, time, scale = 2.38, flip = 1, brush = null) {
+  const bob = Math.sin(time * 0.0026 + (flip > 0 ? 1 : 2.4)) * 1.1 * scale;
+  ctx.save();
+  ctx.translate(x, y + bob * .35);
+  ctx.scale(scale * flip, scale);
+  const uniform = team === 'red' ? '#d93a3a' : '#e8b425';
+  ctx.fillStyle = 'rgba(10,24,36,.25)';
+  ctx.beginPath(); ctx.ellipse(0, 16, 13, 4.6, 0, 0, Math.PI * 2); ctx.fill();
+  const pants = team === 'red' ? '#243b50' : '#3a3f52';
+  ctx.fillStyle = pants;
+  ctx.beginPath(); ctx.roundRect(-7.5, 1, 6, 14, 2.4); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(1.5, 1, 6, 14, 2.4); ctx.fill();
+  ctx.fillStyle = '#0f1f2c';
+  ctx.beginPath(); ctx.roundRect(-8.5, 14.5, 8, 3.4, 1.2); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(0.5, 14.5, 8, 3.4, 1.2); ctx.fill();
+  // Team kit torso.
+  ctx.fillStyle = uniform;
+  ctx.beginPath(); ctx.roundRect(-9.5, -12, 19, 16, 4.5); ctx.fill();
+  ctx.fillStyle = 'rgba(244,249,252,.4)';
+  ctx.fillRect(-9.5, -12, 19, 2.8);
+  ctx.strokeStyle = uniform;
+  ctx.lineWidth = 4.8;
+  ctx.lineCap = 'round';
+  let arm1 = .62, arm2 = 2.52;
+  if (pose === 'sweep') { arm1 = .42; arm2 = 1.05; }
+  else if (pose === 'point') { arm1 = -.4; arm2 = 2.6; }
+  else if (pose === 'deliver') { arm1 = 1.25; arm2 = 1.95; }
+  else if (pose === 'idle' || pose === 'ready') { arm1 = .78; arm2 = 2.36; }
+  const h2x = 7 + Math.cos(arm2) * 12;
+  const h2y = -7 + Math.sin(arm2) * 12;
+  ctx.beginPath(); ctx.moveTo(-7, -7); ctx.lineTo(-7 + Math.cos(arm1) * 12, -7 + Math.sin(arm1) * 12); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(7, -7); ctx.lineTo(h2x, h2y); ctx.stroke();
+  if (pose === 'point') {
+    // Skip rests with the broom held upright: a long visible handle and a flat
+    // rectangular head sitting on the ice at their feet.
     ctx.save();
-    ctx.beginPath();
-    prediction.forEach((point, index) => {
-      if (index === 0) ctx.moveTo(sx(point.x), sy(point.y));
-      else ctx.lineTo(sx(point.x), sy(point.y));
-    });
-    ctx.setLineDash([Math.max(4, scale * 0.09), Math.max(3, scale * 0.055)]);
-    ctx.strokeStyle = 'rgba(20, 93, 128, .86)';
-    ctx.lineWidth = Math.max(2, scale * 0.025);
-    ctx.stroke();
+    ctx.translate(h2x, h2y + 4);
+    ctx.strokeStyle = '#6d4a2c';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 15); ctx.stroke();
+    ctx.fillStyle = '#d9c9a8';
+    ctx.fillRect(-9, 15, 18, 5);
+    ctx.strokeStyle = 'rgba(93,85,71,.55)'; ctx.lineWidth = 1;
+    ctx.strokeRect(-9, 15, 18, 5);
+    ctx.restore();
+  } else if (pose === 'ready') {
+    // Waiting sweepers lean a broom at their side: long handle, flat rectangular head on the ice.
+    ctx.save();
+    ctx.translate(h2x, h2y + 4);
+    ctx.rotate(.38);
+    ctx.strokeStyle = '#6d4a2c';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 19); ctx.stroke();
+    ctx.fillStyle = '#d9c9a8';
+    ctx.fillRect(-10, 19, 20, 5);
+    ctx.strokeStyle = 'rgba(93,85,71,.55)'; ctx.lineWidth = 1;
+    ctx.strokeRect(-10, 19, 20, 5);
+    ctx.restore();
+  } else if (pose === 'deliver') {
+    // Stone held at the hack: granite crown with team band cupped under both hands,
+    // so the stone reads as attached at hand height, never floating overhead.
+    const band = team === 'red' ? '#ff4d63' : '#ffd400';
+    ctx.fillStyle = '#f8fafb';
+    ctx.strokeStyle = '#2c4356';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(-0.1, 9.5, 6.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = band;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath(); ctx.arc(-0.1, 9.5, 5.1, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = band;
+    ctx.fillRect(-3, 8.7, 5.8, 1.6);
+  }
+  // Head plus team cap.
+  ctx.fillStyle = '#e7c39f';
+  ctx.beginPath(); ctx.arc(0, -18, 6.2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#25313d';
+  ctx.beginPath(); ctx.arc(0, -19.2, 6, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = uniform;
+  ctx.beginPath(); ctx.arc(0, -20.4, 5.7, Math.PI, 0); ctx.fill();
+  ctx.fillRect(-5.7, -20.4, 11.4, 1.8);
+  ctx.restore();
+  if (pose === 'sweep' && brush) {
+    // Long broom handle angling from the hand down to a flat rectangular brush head
+    // resting on the ice in front of the stone — never an oval paddle at the feet.
+    const handX = x + h2x * scale * flip;
+    const handY = y + bob * .35 + h2y * scale;
+    ctx.save();
+    ctx.strokeStyle = '#6d4a2c';
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(handX, handY); ctx.lineTo(brush.x, brush.y); ctx.stroke();
+    ctx.translate(brush.x, brush.y);
+    ctx.rotate(Math.atan2(brush.y - handY, brush.x - handX) + Math.PI / 2);
+    const headW = 24, headH = 8;
+    ctx.fillStyle = '#d9c9a8';
+    ctx.strokeStyle = 'rgba(93,85,71,.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(-headW / 2, -headH / 2, headW, headH, 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(93,85,71,.35)';
+    ctx.fillRect(-headW / 2, headH / 2 - 2.5, headW, 2.5);
     ctx.restore();
   }
-  for (const stone of stones ?? []) {
-    const x = sx(stone.x);
-    const y = sy(stone.y);
-    const r = Math.max(stone.radius * scale, 13);
-    const red = stone.color !== 'yellow';
-    ctx.save();
-    ctx.shadowColor = 'rgba(20, 35, 45, .38)';
-    ctx.shadowBlur = Math.max(3, r * 0.22);
-    ctx.shadowOffsetY = Math.max(1, r * 0.1);
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    const body = ctx.createRadialGradient(x - r * 0.32, y - r * 0.38, r * 0.08, x, y, r);
-    body.addColorStop(0, red ? '#ff8a81' : '#ffe27b');
-    body.addColorStop(0.48, red ? '#df514b' : '#e2b331');
-    body.addColorStop(1, red ? '#8f2528' : '#91701a');
-    ctx.fillStyle = body;
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
-    ctx.lineWidth = Math.max(2, r * 0.14);
-    ctx.strokeStyle = '#152c3a';
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(x, y, r * 0.72, Math.PI * 1.08, Math.PI * 1.92);
-    ctx.strokeStyle = 'rgba(255,255,255,.72)';
-    ctx.lineWidth = Math.max(1.5, r * 0.10);
-    ctx.stroke();
+}
 
-    // The raised colored handle is large enough to distinguish the stone at screenshot scale.
-    const handleW = r * 0.92;
-    const handleH = r * 0.42;
-    roundRect(ctx, x - handleW / 2, y - handleH / 2, handleW, handleH, handleH * 0.45);
-    ctx.fillStyle = red ? '#f4d5ce' : '#f6e8b6';
-    ctx.fill();
-    ctx.lineWidth = Math.max(1.5, r * 0.09);
-    ctx.strokeStyle = '#263c47';
-    ctx.stroke();
-    roundRect(ctx, x - handleW * 0.31, y - handleH * 0.23, handleW * 0.62, handleH * 0.46, handleH * 0.2);
-    ctx.fillStyle = red ? '#b92e33' : '#b58a19';
-    ctx.fill();
-    ctx.restore();
+function drawPeople(ctx, g, stones, time, team, crew = 'all') {
+  const active = [...stones].reverse().find((s) => s.moving && !s.out);
+  const teamColor = active?.color ?? team;
+  const hackX = g.sy(g.hackY);
+  const laneY = g.sx(g.centerX);
+  if (active) {
+    // Sweep shot: thrower rests at the hack; two sweepers flank the moving stone
+    // from behind, each broom angling down to the ice just ahead of the stone.
+    drawPerson(ctx, hackX + 16, laneY + 70, teamColor, 'idle', time, 2.38);
+    const stX = g.sy(active.y);
+    const stY = g.sx(active.x);
+    drawPerson(ctx, stX - 40, stY - 52, teamColor, 'sweep', time, 2.07, 1, { x: stX + 34, y: stY - 26 });
+    drawPerson(ctx, stX - 40, stY + 52, teamColor, 'sweep', time + 700, 2.07, 1, { x: stX + 34, y: stY + 26 });
+  } else if (crew === 'all') {
+    // Delivery: thrower at the hack with the stone cupped at hand height — if a
+    // stone waits on the hack line the figure sits level with it instead of above it.
+    const hackStone = stones.find((s) => !s.out && !s.moving && Math.abs(s.y - g.hackY) < 0.8);
+    drawPerson(ctx, hackX, (hackStone ? g.sx(hackStone.x) : laneY) - 22.6, teamColor, 'deliver', time, 2.38);
+    const waitX = g.sy(g.teeY + 7.3);
+    drawPerson(ctx, waitX, laneY - 52, teamColor, 'ready', time, 1.9);
+    drawPerson(ctx, waitX + 38, laneY + 54, teamColor, 'ready', time + 700, 1.9);
   }
+  // Skip stands behind the house, right side of the sheet, broom held upright.
+  drawPerson(ctx, g.sy(g.teeY) + g.radiusScale + 44, laneY, teamColor, 'point', time, 2.55, -1);
 }
 
 export function createSheetRenderer(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
-  const texture = makePebbleTexture();
-  const arenaCanvas = document.createElement('canvas');
-  const arenaCtx = arenaCanvas.getContext('2d');
-  let width = 0;
-  let height = 0;
-  let pixelRatio = 1;
+  let width = 0, height = 0, pixelRatio = 1, lastGeometry = null;
 
   function resize() {
     pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
@@ -352,41 +304,48 @@ export function createSheetRenderer(canvas) {
       canvas.width = width;
       canvas.height = height;
     }
-    if (arenaCanvas.width !== width || arenaCanvas.height !== height) {
-      arenaCanvas.width = width;
-      arenaCanvas.height = height;
-      drawArena(arenaCtx, width, height);
-    }
+    lastGeometry = geometry(width, height);
   }
 
-  let lastGeometry = makeSheetGeometry(Math.max(1, width), Math.max(1, height), 'end');
-  function render(mode, stones = [], prediction = null, overlay = null, trails = {}, time = 0) {
-    if (canvas.clientWidth !== width / pixelRatio || canvas.clientHeight !== height / pixelRatio) resize();
-    const geometry = makeSheetGeometry(width, height, mode);
-    lastGeometry = geometry;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    drawSheet(ctx, geometry, texture, arenaCanvas);
-    if (mode !== 'debug') {
-      drawTrails(ctx, geometry, trails);
-      drawStones(ctx, geometry, stones);
-    } else drawDebugObjects(ctx, geometry, stones, prediction);
-    if (overlay) overlay(ctx, geometry, { width, height, pixelRatio, time });
+  function render(mode, stones = [], prediction = null, overlay = null, trails = {}, time = 0, throwingTeam = 'red', crowd = true, crew = 'all') {
+    if (canvas.clientWidth !== Math.round(width / pixelRatio) || canvas.clientHeight !== Math.round(height / pixelRatio)) resize();
+    const g = lastGeometry = geometry(width, height);
+    drawArena(ctx, width, height, g);
+    drawSheet(ctx, g, width, height);
+    drawTrails(ctx, g, trails);
+    drawStones(ctx, g, stones);
+    if (prediction) {
+      ctx.save();
+      const points = prediction.points ?? [prediction];
+      ctx.fillStyle = 'rgba(122,231,255,.55)';
+      for (let i = 0; i < points.length; i += 2) {
+        ctx.beginPath(); ctx.arc(g.sy(points[i].y), g.sx(points[i].x), Math.max(2.5, g.scale * .045), 0, Math.PI * 2); ctx.fill();
+      }
+      const last = points[points.length - 1];
+      if (last) {
+        ctx.globalAlpha = .5;
+        ctx.beginPath(); ctx.arc(g.sy(last.y), g.sx(last.x), Math.max(16, g.scale * .5), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+    if (crowd) drawPeople(ctx, g, stones, time, throwingTeam, crew);
+    if (overlay) overlay(ctx, g, { width, height, pixelRatio, time });
   }
+
   function screenToWorld(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const px = (clientX - rect.left) * pixelRatio;
     const py = (clientY - rect.top) * pixelRatio;
-    return { x: lastGeometry.x0 + px / lastGeometry.scale, y: lastGeometry.y0 + py / lastGeometry.scale };
+    const g = lastGeometry ?? geometry(1600, 900);
+    return { x: CONFIG.sheet.width / 2 + (py - g.sx(g.centerX)) / g.sideScale, y: g.hackY - (px - g.x0) / g.scale };
   }
+
   function worldToScreen(x, y) {
     const rect = canvas.getBoundingClientRect();
-    return {
-      x: rect.left + ((x - lastGeometry.x0) * lastGeometry.scale) / pixelRatio,
-      y: rect.top + ((y - lastGeometry.y0) * lastGeometry.scale) / pixelRatio,
-    };
+    const g = lastGeometry ?? geometry(1600, 900);
+    return { x: rect.left + g.sy(y) / pixelRatio, y: rect.top + g.sx(x) / pixelRatio };
   }
 
   resize();
-  lastGeometry = makeSheetGeometry(width, height, 'end');
   return { render, resize, screenToWorld, worldToScreen };
 }
